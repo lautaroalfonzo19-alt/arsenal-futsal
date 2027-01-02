@@ -1,0 +1,73 @@
+rules_version = '2';
+
+// Reglas de seguridad de Arsenal Futsal Argenliga (versión página web).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function conectado() { return request.auth != null; }
+    function perfilPropio() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function tienePerfil() { return conectado() && exists(/databases/$(database)/documents/users/$(request.auth.uid)); }
+    function aprobado() { return tienePerfil() && perfilPropio().estado == 'aprobado'; }
+    function esAdmin() { return aprobado() && perfilPropio().rol == 'admin'; }
+    function esProfe() { return aprobado() && perfilPropio().rol == 'profe'; }
+    function esStaff() { return esAdmin() || esProfe(); }
+    function esJugadorAprobado() { return aprobado() && perfilPropio().rol == 'jugador'; }
+    function emailPropio() { return request.auth.token.email.lower(); }
+    function invitacionPropia() { return get(/databases/$(database)/documents/invitaciones/$(emailPropio())).data; }
+    function hayInvitacionPropia() { return conectado() && exists(/databases/$(database)/documents/invitaciones/$(emailPropio())); }
+
+    match /users/{uid} {
+      allow read: if conectado() && (request.auth.uid == uid || esStaff());
+      allow create: if conectado()
+        && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && request.resource.data.email == emailPropio()
+        && (
+          (request.resource.data.estado == 'pendiente' && request.resource.data.rol in ['padre', 'jugador'])
+          ||
+          (hayInvitacionPropia()
+            && request.resource.data.estado == 'aprobado'
+            && request.resource.data.rol == invitacionPropia().rol)
+        );
+      allow update, delete: if esAdmin();
+    }
+
+    match /invitaciones/{email} {
+      allow read: if esAdmin() || (conectado() && email == emailPropio());
+      allow create, update, delete: if esAdmin();
+    }
+
+    match /jugadores/{id} {
+      allow read: if esStaff()
+        || (aprobado() && request.auth.uid in resource.data.tutores)
+        || (aprobado() && resource.data.jugadorUid == request.auth.uid);
+      allow create, delete: if esAdmin();
+      allow update: if esAdmin()
+        || (esProfe() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lesionado']));
+    }
+
+    match /asistencia/{id} { allow read, write: if esStaff(); }
+    match /estadoFisico/{id} { allow read, write: if esStaff(); }
+
+    match /partidos/{id} {
+      allow read: if esStaff()
+        || (aprobado() && request.auth.uid in resource.data.convocadosTutores);
+      allow write: if esStaff();
+    }
+
+    match /encuestas/{id} {
+      allow read: if esStaff()
+        || (esJugadorAprobado() && resource == null)
+        || (aprobado() && resource.data.uid == request.auth.uid);
+      allow create: if esJugadorAprobado()
+        && request.resource.data.uid == request.auth.uid
+        && get(/databases/$(database)/documents/jugadores/$(request.resource.data.jugadorId)).data.jugadorUid == request.auth.uid
+        && request.resource.data.fatiga is int
+        && request.resource.data.fatiga >= 1
+        && request.resource.data.fatiga <= 5;
+      allow update, delete: if false;
+    }
+
+    match /{documento=**} { allow read, write: if false; }
+  }
+}
