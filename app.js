@@ -14,7 +14,7 @@ const isoDe = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDat
 const hoy = () => isoDe(new Date());
 const haceDias = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return isoDe(d); };
 const fechaLinda = (f) => new Date(f + 'T12:00:00').toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'short' });
-const CATS = ['Primera', '3ra', '4ta', '5ta', '6ta', '7ma', '8va'];
+const CATS = ['1ra', '3ra', '4ta', '5ta', '6ta', '7ma', '8va'];
 const ROLES = { admin: 'Administrador', profe: 'Profe', padre: 'Padre / madre', jugador: 'Jugador' };
 const SENS = [['muy_bien', 'Muy bien'], ['bien', 'Bien'], ['cansado', 'Cansado'], ['muy_cansado', 'Muy cansado']];
 const DUR = [['liviano', 'Liviano'], ['normal', 'Normal'], ['duro', 'Duro'], ['muy_duro', 'Muy duro']];
@@ -43,9 +43,9 @@ const fallo = (e) => {
 // ───────────────────────── Estado ─────────────────────────
 const S = {
   user: null, perfil: undefined, listo: false, error: '',
-  jugadores: [], partidos: [], users: [], invitaciones: [],
+  jugadores: [], partidos: [], users: [], invitaciones: [], planillas: [],
   asis: {}, fisico: {}, encHoy: undefined,
-  tab: null, cat: 'Primera', fecha: hoy(), q: '', pasados: false, hijoSel: null,
+  tab: null, cat: '1ra', fecha: hoy(), q: '', pasados: false, hijoSel: null,
   encDesde: haceDias(7), encHasta: hoy(), encData: [], fisData: [],
   regRol: 'padre', regHijos: [{ nombre: '', categoria: '4ta' }],
 };
@@ -56,7 +56,7 @@ let pendiente = false;
 
 const TABS = {
   admin: [['inicio', 'Inicio'], ['plantel', 'Plantel'], ['lista', 'Lista'], ['deuda', 'Deuda'], ['partidos', 'Partidos'], ['accesos', 'Accesos']],
-  profe: [['lista', 'Lista'], ['partidos', 'Partidos'], ['primera', 'Primera'], ['encuestas', 'Encuestas']],
+  profe: [['plantel', 'Plantel'], ['lista', 'Lista'], ['partidos', 'Partidos'], ['primera', 'Primera'], ['encuestas', 'Encuestas']],
   jugador: [], padre: [],
 };
 
@@ -65,7 +65,7 @@ function limpiarSubs() {
   subs.forEach((f) => f());
   subsFecha.forEach((f) => f());
   subs = []; subsFecha = []; rolIniciado = null;
-  S.jugadores = []; S.partidos = []; S.users = []; S.invitaciones = [];
+  S.jugadores = []; S.partidos = []; S.users = []; S.invitaciones = []; S.planillas = [];
   S.asis = {}; S.fisico = {}; S.encHoy = undefined;
 }
 
@@ -83,6 +83,7 @@ function iniciarRol(rol) {
   if (rol === 'admin' || rol === 'profe') {
     suscribir('jugadores', [], 'jugadores');
     suscribir('partidos', [], 'partidos');
+    suscribir('planillas', [], 'planillas');
     suscribirFecha();
     if (rol === 'admin') {
       suscribir('users', [], 'users');
@@ -217,9 +218,15 @@ const insignias = (j) => `<div class="badges">${j.deuda ? '<span class="b red">C
 const proximos = () => S.partidos.filter((p) => p.fecha >= hoy()).sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora));
 const selFecha = () => `<label class="f">Fecha<input type="date" id="fecha" value="${S.fecha}" data-chg="fecha"></label>`;
 
+function resultadoBadge(p) {
+  const pl = S.planillas.find((x) => x.id === p.id);
+  if (!pl) return '';
+  const c = pl.golesFavor > pl.golesContra ? 'ok' : pl.golesFavor < pl.golesContra ? 'red' : '';
+  return `<span class="b ${c}">${pl.golesFavor} - ${pl.golesContra}</span>`;
+}
 function cardPartido(p, editable) {
   return `<${editable ? `button class="card partido row tap" style="border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;align-items:stretch" data-act="editarPartido" data-id="${p.id}"` : 'div class="card partido"'}>
-    <div class="cab"><span class="rival">${p.categoria} vs ${esc(p.rival)}</span>${editable ? `<span class="b cyan">${(p.convocados || []).length} citados</span>` : ''}</div>
+    <div class="cab"><span class="rival">${p.categoria} vs ${esc(p.rival)}</span>${editable ? `<span class="badges">${resultadoBadge(p)}<span class="b cyan">${(p.convocados || []).length} citados</span></span>` : ''}</div>
     <div class="sub">${fechaLinda(p.fecha)} · ${esc(p.hora)} · ${esc(p.cancha || 'Cancha a confirmar')}</div>
     ${p.comentario ? `<div class="coment">${esc(p.comentario)}</div>` : ''}
   </${editable ? 'button' : 'div'}>`;
@@ -287,6 +294,7 @@ function vPartidos() {
   const prox = proximos();
   const pas = S.partidos.filter((p) => p.fecha < hoy()).sort((a, b) => b.fecha.localeCompare(a.fecha));
   return `<button class="btn p" data-act="nuevoPartido">+ Nuevo partido / citación</button>
+    <button class="btn" data-act="stats">Estadísticas de la temporada</button>
     <h3>Próximos</h3>${prox.length ? prox.map((p) => cardPartido(p, true)).join('') : '<div class="card vacio">No hay partidos próximos.</div>'}
     <details><summary>Partidos anteriores (${pas.length})</summary><div class="stack">${pas.map((p) => cardPartido(p, true)).join('')}</div></details>`;
 }
@@ -314,7 +322,7 @@ function vAccesos() {
 
 // ───────── Primera (profe) ─────────
 function vPrimera() {
-  const js = S.jugadores.filter((j) => j.categoria === 'Primera').sort(ordenar);
+  const js = S.jugadores.filter((j) => j.categoria === '1ra').sort(ordenar);
   const bloque = (j, m, t) => {
     const r = S.fisico[`${j.id}_${m}`];
     const e = r ? r.estado : '';
@@ -392,11 +400,11 @@ function hojaJugador(j) {
       <label class="btn s" style="cursor:pointer">Elegir foto<input type="file" id="j-foto" accept="image/*" hidden data-chg="foto"></label></div>
     <div class="dos"><label class="f">Nombre<input type="text" id="j-nombre" value="${esc(j.nombre || '')}"></label>
       <label class="f">Apellido<input type="text" id="j-apellido" value="${esc(j.apellido || '')}"></label></div>
-    <div class="dos"><label class="f">Categoría<select id="j-cat">${optionsCat(j.categoria || (S.cat !== 'Todas' ? S.cat : 'Primera'))}</select></label>
+    <div class="dos"><label class="f">Categoría<select id="j-cat">${optionsCat(j.categoria || (S.cat !== 'Todas' ? S.cat : '1ra'))}</select></label>
       <label class="f">Camiseta N°<input type="text" id="j-camiseta" value="${esc(j.camiseta || '')}" inputmode="numeric"></label></div>
     ${nuevo ? '' : `<div class="card stack">
-      <div class="row" style="padding:0;border:0"><div class="grow"><b>Cuota</b><div class="sub">Con deuda / sin deuda</div></div>${switchHtml(j.deuda, 'deuda', j.id)}</div>
-      <div class="row" style="padding:10px 0 0"><div class="grow"><b>Lesión</b><div class="sub">Con lesión / sin lesión</div></div>${switchHtml(j.lesionado, 'lesion', j.id)}</div></div>
+      ${S.perfil.rol === 'admin' ? `<div class="row" style="padding:0;border:0"><div class="grow"><b>Cuota</b><div class="sub">Con deuda / sin deuda</div></div>${switchHtml(j.deuda, 'deuda', j.id)}</div>` : ''}
+      <div class="row" style="padding:${S.perfil.rol === 'admin' ? '10px 0 0' : '0'};border:${S.perfil.rol === 'admin' ? '' : '0'}"><div class="grow"><b>Lesión</b><div class="sub">Con lesión / sin lesión</div></div>${switchHtml(j.lesionado, 'lesion', j.id)}</div></div>
       <div class="card stack" id="perfil-extra"><span class="nota">Calculando asistencia…</span></div>`}
     <button class="btn p full" data-act="guardarJugador">${nuevo ? 'Agregar' : 'Guardar cambios'}</button>
     ${nuevo ? '' : '<button class="btn d full" data-act="borrarJugador" data-confirm="1">Eliminar jugador</button>'}`);
@@ -433,7 +441,7 @@ function hojaPartido(p) {
   edP = p;
   S.convSel = new Set(p.convocados || []);
   abrirHoja(`${topHoja(p.id ? 'Editar partido' : 'Nuevo partido')}
-    <div class="dos"><label class="f">Categoría<select id="p-cat" data-chg="pCat">${optionsCat(p.categoria || (CATS.includes(S.cat) ? S.cat : 'Primera'))}</select></label>
+    <div class="dos"><label class="f">Categoría<select id="p-cat" data-chg="pCat">${optionsCat(p.categoria || (CATS.includes(S.cat) ? S.cat : '1ra'))}</select></label>
       <label class="f">Rival<input type="text" id="p-rival" value="${esc(p.rival || '')}"></label></div>
     <div class="dos"><label class="f">Fecha<input type="date" id="p-fecha" value="${p.fecha || hoy()}"></label>
       <label class="f">Hora<input type="time" id="p-hora" value="${p.hora || '18:00'}"></label></div>
@@ -441,6 +449,7 @@ function hojaPartido(p) {
     <div class="stack"><div class="cuenta-row"><b>Citados</b><span class="acciones"><button class="btn s g" data-act="convTodos">Todos</button><button class="btn s g" data-act="convNinguno">Ninguno</button></span></div><div id="p-conv"></div></div>
     <label class="f">Comentario para los padres<textarea id="p-coment" placeholder="Horario de encuentro, qué llevar…">${esc(p.comentario || '')}</textarea></label>
     <button class="btn p full" data-act="guardarPartido">Guardar y enviar citación</button>
+    ${p.id ? '<button class="btn full" data-act="planilla">Planilla del partido (goles, tarjetas)</button>' : ''}
     ${p.id ? '<button class="btn d full" data-act="borrarPartido" data-confirm="1">Eliminar partido</button>' : ''}`);
   if (!p.id) { S.convSel = new Set(S.jugadores.filter((j) => j.categoria === $('#p-cat').value).map((j) => j.id)); }
   listaConv();
@@ -451,6 +460,91 @@ function listaConv() {
   $('#p-conv').innerHTML = js.length
     ? `<div class="lista-chk">${js.map((j) => `<label><input type="checkbox" data-chg="conv" data-id="${j.id}" ${S.convSel.has(j.id) ? 'checked' : ''}>${esc(nombreDe(j))}</label>`).join('')}</div>`
     : '<div class="card vacio">No hay jugadores en esta categoría.</div>';
+}
+
+// ── Planilla del partido ──
+const CONTADORES = [['g', 'Goles'], ['a', 'Asist.'], ['am', 'Amarillas'], ['r', 'Rojas']];
+let edPl = null;
+function hojaPlanilla(p) {
+  edPl = p;
+  const ex = S.planillas.find((x) => x.id === p.id);
+  S.pl = {}; S.plFotoNueva = false;
+  (p.convocados || []).forEach((id) => { S.pl[id] = { g: 0, a: 0, am: 0, r: 0, ...((ex && ex.jugadores && ex.jugadores[id]) || {}) }; });
+  abrirHoja(`${topHoja('Planilla')}
+    <div class="sub">${p.categoria} vs ${esc(p.rival)} · ${fechaLinda(p.fecha)}</div>
+    <div class="card stack"><b>Foto de la planilla</b>
+      <div id="pl-foto" class="nota">Cargando foto…</div>
+      <label class="btn" style="cursor:pointer">Sacar o elegir foto<input type="file" id="pl-file" accept="image/*" hidden data-chg="plFoto"></label></div>
+    <div class="dos"><label class="f">Goles de Arsenal<input type="number" inputmode="numeric" min="0" id="pl-gf" value="${ex ? ex.golesFavor : 0}"></label>
+      <label class="f">Goles de ${esc(p.rival)}<input type="number" inputmode="numeric" min="0" id="pl-gc" value="${ex ? ex.golesContra : 0}"></label></div>
+    <p class="nota">Mirá la foto y marcá los goles y las tarjetas de cada jugador.</p>
+    <div id="pl-list"></div>
+    <button class="btn p full" data-act="guardarPlanilla">Guardar planilla</button>`);
+  listaPlanilla();
+  S.plFoto = undefined;
+  backend.get('planillaFotos', p.id).then((d) => { if (S.plFoto === undefined && edPl === p) { S.plFoto = d ? d.foto : null; pintarFotoPl(); } }).catch(() => { if ($('#pl-foto')) $('#pl-foto').textContent = 'No se pudo cargar la foto.'; });
+}
+function pintarFotoPl() {
+  const el = $('#pl-foto'); if (!el) return;
+  el.innerHTML = S.plFoto ? `<img src="${esc(S.plFoto)}" alt="Planilla del partido" style="width:100%;border-radius:8px;border:1px solid var(--line)">` : 'Todavía no hay foto.';
+}
+function redimensionarPlanilla(file) {
+  return new Promise((ok, no) => {
+    const img = new Image(); const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, 1200 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.62));
+    };
+    img.onerror = no; img.src = url;
+  });
+}
+function listaPlanilla() {
+  const js = Object.keys(S.pl).map((id) => S.jugadores.find((j) => j.id === id)).filter(Boolean).sort(ordenar);
+  $('#pl-list').innerHTML = js.length ? `<div class="card pad0">${js.map((j) => `<div class="stack" style="padding:10px 14px;border-top:1px solid var(--line)"><div class="nom">${esc(nombreDe(j))}</div>
+    <div class="dos" style="grid-template-columns:repeat(2,1fr)">${CONTADORES.map(([k, t]) => `<div class="stack" style="align-items:center;gap:4px"><span class="nota">${t}</span>
+      <div class="seg"><button data-act="cnt" data-id="${j.id}" data-k="${k}" data-d="-1">−</button><button disabled style="min-width:34px;color:var(--text)">${S.pl[j.id][k]}</button><button data-act="cnt" data-id="${j.id}" data-k="${k}" data-d="1">+</button></div></div>`).join('')}</div></div>`).join('')}</div>`
+    : '<div class="card vacio">Este partido no tiene citados. Agregalos en la citación.</div>';
+}
+
+// ── Estadísticas ──
+function calcStats(cat) {
+  const pls = S.planillas.filter((x) => x.categoria === cat);
+  const eq = { pj: pls.length, g: 0, e: 0, p: 0, gf: 0, gc: 0 };
+  const por = {};
+  pls.forEach((pl) => {
+    eq.gf += pl.golesFavor; eq.gc += pl.golesContra;
+    if (pl.golesFavor > pl.golesContra) eq.g++; else if (pl.golesFavor < pl.golesContra) eq.p++; else eq.e++;
+    const par = S.partidos.find((p) => p.id === pl.id);
+    ((par && par.convocados) || []).forEach((id) => {
+      const x = (por[id] ||= { pj: 0, g: 0, a: 0, am: 0, r: 0 });
+      x.pj++;
+      const d = (pl.jugadores || {})[id];
+      if (d) { x.g += d.g || 0; x.a += d.a || 0; x.am += d.am || 0; x.r += d.r || 0; }
+    });
+  });
+  const filas = Object.entries(por).map(([id, x]) => ({ j: S.jugadores.find((q) => q.id === id), ...x })).filter((f) => f.j)
+    .sort((a, b) => b.g - a.g || b.a - a.a || ordenar(a.j, b.j));
+  return { eq, filas };
+}
+function hojaStats(cat) {
+  S.statCat = cat;
+  const { eq, filas } = calcStats(cat);
+  abrirHoja(`${topHoja('Estadísticas')}
+    <label class="f">Categoría<select id="st-cat" data-chg="statCat">${optionsCat(cat)}</select></label>
+    <div class="card"><b>Equipo</b><br><span class="nota">${eq.pj} partidos · ${eq.g} ganados · ${eq.e} empatados · ${eq.p} perdidos · ${eq.gf} goles a favor · ${eq.gc} en contra</span></div>
+    ${filas.length ? `<div class="card pad0 scrollx"><table class="tabla"><thead><tr><th>Jugador</th><th>PJ</th><th>G</th><th>A</th><th>Am</th><th>R</th></tr></thead><tbody>
+      ${filas.map((f) => `<tr><td>${esc(nombreDe(f.j))}</td><td>${f.pj}</td><td>${f.g}</td><td>${f.a}</td><td>${f.am}</td><td>${f.r}</td></tr>`).join('')}</tbody></table></div>
+      <p class="nota">PJ partidos citados con planilla · G goles · A asistencias · Am amarillas · R rojas</p>
+      <button class="btn" data-act="xlsxStats">Descargar Excel</button>` : '<div class="card vacio">Todavía no hay planillas cargadas en esta categoría.</div>'}`);
+}
+function exportarStats() {
+  if (!window.XLSX) return toast('Todavía está cargando la herramienta de Excel. Probá de nuevo.');
+  const { filas } = calcStats(S.statCat);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filas.map((f) => ({ Jugador: nombreDe(f.j), PJ: f.pj, Goles: f.g, Asistencias: f.a, Amarillas: f.am, Rojas: f.r }))), 'Estadísticas');
+  XLSX.writeFile(wb, `Estadisticas_${S.statCat}.xlsx`);
 }
 
 // ── Acceso (aprobar / vincular) ──
@@ -476,7 +570,7 @@ function bloqueVinculo() {
   const el = $('#vinc');
   if (rol !== 'padre' && rol !== 'jugador') { el.innerHTML = '<p class="nota">Este rol no necesita vincular jugadores.</p>'; return; }
   const q = (S.vincQ || '').toLowerCase();
-  const base = rol === 'jugador' ? S.jugadores.filter((j) => j.categoria === 'Primera') : S.jugadores;
+  const base = rol === 'jugador' ? S.jugadores.filter((j) => j.categoria === '1ra') : S.jugadores;
   const js = base.filter((j) => S.vinc.has(j.id) || !q || nombreDe(j).toLowerCase().includes(q)).sort(ordenar).slice(0, 80);
   el.innerHTML = `<b>${rol === 'padre' ? 'Hijos vinculados' : 'Ficha de jugador'}</b>
     <input type="text" id="v-q" placeholder="Buscar en el plantel" value="${esc(S.vincQ || '')}" data-inp="vincQ" autocomplete="off" style="margin:6px 0">
@@ -591,7 +685,22 @@ const A = {
       cerrarHoja(); toast('Citación guardada');
     } catch (e) { fallo(e); }
   },
-  async borrarPartido() { try { await backend.del('partidos', edP.id); cerrarHoja(); toast('Partido eliminado'); } catch (e) { fallo(e); } },
+  async borrarPartido() { try { await backend.del('partidos', edP.id); await backend.del('planillas', edP.id).catch(() => {}); await backend.del('planillaFotos', edP.id).catch(() => {}); cerrarHoja(); toast('Partido eliminado'); } catch (e) { fallo(e); } },
+  // planilla y estadísticas
+  planilla() { const p = edP; hojaPlanilla(p); },
+  cnt(el) { const x = S.pl[el.dataset.id]; const k = el.dataset.k; x[k] = Math.max(0, x[k] + +el.dataset.d); listaPlanilla(); },
+  async guardarPlanilla() {
+    const p = edPl; const jug = {};
+    Object.entries(S.pl).forEach(([id, x]) => { if (x.g || x.a || x.am || x.r) jug[id] = x; });
+    try {
+      await backend.set('planillas', p.id, { partidoId: p.id, categoria: p.categoria, fecha: p.fecha, rival: p.rival, golesFavor: Math.max(0, parseInt($('#pl-gf').value, 10) || 0), golesContra: Math.max(0, parseInt($('#pl-gc').value, 10) || 0), jugadores: jug, actualizado: Date.now() });
+      if (S.plFoto && S.plFotoNueva) await backend.set('planillaFotos', p.id, { partidoId: p.id, foto: S.plFoto, actualizado: Date.now() });
+      S.plFotoNueva = false;
+      cerrarHoja(); toast('Planilla guardada');
+    } catch (e) { fallo(e); }
+  },
+  stats() { hojaStats(CATS.includes(S.cat) ? S.cat : '1ra'); },
+  xlsxStats: exportarStats,
   // accesos
   verAcceso(el) { hojaAcceso(S.users.find((u) => u.id === el.dataset.id)); },
   invRol(el) { S.invRol = el.dataset.id; const m = val('inv-email'); render(); if (m) $('#inv-email').value = m; },
@@ -663,6 +772,8 @@ document.addEventListener('change', async (ev) => {
     else if (k === 'pCat') { S.convSel = new Set(S.jugadores.filter((j) => j.categoria === el.value).map((j) => j.id)); listaConv(); }
     else if (k === 'conv') { el.checked ? S.convSel.add(id) : S.convSel.delete(id); }
     else if (k === 'uRol') { bloqueVinculo(); }
+    else if (k === 'statCat') { hojaStats(el.value); }
+    else if (k === 'plFoto' && el.files[0]) { S.plFoto = await redimensionarPlanilla(el.files[0]); S.plFotoNueva = true; pintarFotoPl(); }
     else if (k === 'vinc') { if (el.type === 'radio') S.vinc = new Set([id]); else el.checked ? S.vinc.add(id) : S.vinc.delete(id); }
     else if (k === 'regHijo') { S.regHijos[+el.dataset.i][el.dataset.c] = el.value; }
     else if (k === 'foto' && el.files[0]) {
@@ -675,7 +786,7 @@ document.addEventListener('change', async (ev) => {
 document.addEventListener('input', (ev) => {
   const el = ev.target; const k = el.dataset.inp; if (!k) return;
   if (k === 'buscar') { S.q = el.value; $('#lista-pl').innerHTML = listaPlantel(); }
-  else if (k === 'vincQ') { S.vincQ = el.value; const rol = $('#u-rol').value; const q = el.value.toLowerCase(); const base = rol === 'jugador' ? S.jugadores.filter((j) => j.categoria === 'Primera') : S.jugadores; $('#v-list').innerHTML = vincLista(base.filter((j) => S.vinc.has(j.id) || !q || nombreDe(j).toLowerCase().includes(q)).sort(ordenar).slice(0, 80), rol); }
+  else if (k === 'vincQ') { S.vincQ = el.value; const rol = $('#u-rol').value; const q = el.value.toLowerCase(); const base = rol === 'jugador' ? S.jugadores.filter((j) => j.categoria === '1ra') : S.jugadores; $('#v-list').innerHTML = vincLista(base.filter((j) => S.vinc.has(j.id) || !q || nombreDe(j).toLowerCase().includes(q)).sort(ordenar).slice(0, 80), rol); }
   else if (k === 'regHijo') { S.regHijos[+el.dataset.i][el.dataset.c] = el.value; }
 });
 
